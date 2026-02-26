@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monitor Flash VZLA</title>
+    <style>
+        :root { --primary: #2c3e50; --accent: #e74c3c; --blue: #2980b9; --bg: #f4f7f6; --green: #27ae60; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); display: flex; justify-content: center; padding: 15px; margin: 0; }
+        .container { background: white; width: 100%; max-width: 400px; padding: 20px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        .header { text-align: center; margin-bottom: 15px; }
+        .status { font-size: 0.7rem; font-weight: bold; color: var(--green); margin-bottom: 10px; display: block; }
+        .tasa-box { background: #f8f9fa; border: 1px solid #eee; padding: 12px; border-radius: 12px; margin-bottom: 10px; }
+        .tasa-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        input[type="number"] { border: none; background: transparent; font-weight: 800; font-size: 1.1rem; color: var(--primary); text-align: right; width: 100px; border-bottom: 2px solid #ddd; outline: none; }
+        .brecha-container { background: #fff5f5; border: 1px solid #ffe3e3; padding: 15px; border-radius: 15px; text-align: center; margin: 15px 0; }
+        .brecha-num { font-size: 2rem; font-weight: 900; color: var(--accent); margin: 0; }
+        .calc-area { border-top: 2px dashed #eee; padding-top: 15px; }
+        .calc-input { width: 100%; border: 2px solid #eee; border-radius: 10px; padding: 10px; margin-top: 5px; box-sizing: border-box; font-size: 1rem; }
+        .swap-btn { display: block; margin: 8px auto; background: none; border: none; cursor: pointer; color: var(--blue); font-weight: bold; }
+        .footer { font-size: 0.65rem; color: #aaa; text-align: center; margin-top: 15px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <span id="status" class="status">● CONECTADO</span>
+        <h2 style="margin:0; color:var(--primary); font-size: 1.4rem;">Monitor de Brecha</h2>
+    </div>
+
+    <div class="tasa-box">
+        <div class="tasa-row">
+            <span class="label">🏦 BCV USD</span>
+            <input type="number" id="bcv-usd" value="414.05" oninput="calcularTodo()">
+        </div>
+        <div class="tasa-row">
+            <span class="label">🏦 BCV EUR</span>
+            <input type="number" id="bcv-eur" value="488.60" oninput="calcularTodo()">
+        </div>
+        <div class="tasa-row" style="margin-top:8px; padding-top:8px; border-top:1px solid #eee;">
+            <span class="label" style="color:var(--blue)">🟢 USDT (P2P)</span>
+            <input type="number" id="usdt-val" value="607.12" oninput="calcularTodo()" style="color:var(--blue)">
+        </div>
+    </div>
+
+    <div class="brecha-container">
+        <select id="tipo-brecha" style="width:100%; margin-bottom:5px;" onchange="calcularTodo()">
+            <option value="usd">USDT vs Dólar BCV</option>
+            <option value="eur">USDT vs Euro BCV</option>
+        </select>
+        <div id="gap-resultado" class="brecha-num">--%</div>
+    </div>
+
+    <div class="calc-area">
+        <label id="l-from" style="font-size:0.75rem; color:#777;">Tengo USDT</label>
+        <input type="number" id="c-in" class="calc-input" placeholder="0.00" oninput="convertir()">
+        <button class="swap-btn" onclick="swap()">⇅ Invertir</button>
+        <label id="l-to" style="font-size:0.75rem; color:#777;">Recibo Bolívares</label>
+        <input type="number" id="c-out" class="calc-input" readonly style="background:#f9f9f9;">
+    </div>
+
+    <div class="footer">
+        <span id="fecha"></span> | <span id="hora"></span>
+    </div>
+</div>
+
+<script>
+    let uToV = true;
+
+    async function actualizar() {
+        const status = document.getElementById('status');
+        try {
+            // Usamos una API más rápida y directa
+            const res = await fetch('https://ve.dolarapi.com/v1/dolares/oficial');
+            const dataUSD = await res.json();
+            
+            const resEur = await fetch('https://ve.dolarapi.com/v1/euro/oficial');
+            const dataEUR = await resEur.json();
+
+            const resP2P = await fetch('https://ve.dolarapi.com/v1/dolares/paralelo');
+            const dataP2P = await resP2P.json();
+
+            if(dataUSD.promedio) document.getElementById('bcv-usd').value = dataUSD.promedio;
+            if(dataEUR.promedio) document.getElementById('bcv-eur').value = dataEUR.promedio;
+            if(dataP2P.promedio) document.getElementById('usdt-val').value = dataP2P.promedio;
+
+            status.innerText = "● EN VIVO (30S)";
+            status.style.color = "var(--green)";
+            document.getElementById('hora').innerText = new Date().toLocaleTimeString();
+            calcularTodo();
+        } catch (e) {
+            status.innerText = "⚠ MODO MANUAL / LENTO";
+            status.style.color = "orange";
+        }
+    }
+
+    function calcularTodo() {
+        const usd = parseFloat(document.getElementById('bcv-usd').value) || 0;
+        const eur = parseFloat(document.getElementById('bcv-eur').value) || 0;
+        const usdt = parseFloat(document.getElementById('usdt-val').value) || 0;
+        const tipo = document.getElementById('tipo-brecha').value;
+        const oficial = (tipo === 'usd') ? usd : eur;
+        
+        if(oficial > 0) {
+            let gap = ((usdt - oficial) / oficial) * 100;
+            document.getElementById('gap-resultado').innerText = "+" + gap.toFixed(2) + "%";
+        }
+        convertir();
+    }
+
+    function convertir() {
+        const val = parseFloat(document.getElementById('c-in').value);
+        const tasa = parseFloat(document.getElementById('usdt-val').value) || 0;
+        if(!val) { document.getElementById('c-out').value = ""; return; }
+        document.getElementById('c-out').value = uToV ? (val * tasa).toFixed(2) : (val / tasa).toFixed(2);
+    }
+
+    function swap() {
+        uToV = !uToV;
+        document.getElementById('l-from').innerText = uToV ? "Tengo USDT" : "Tengo Bolívares";
+        document.getElementById('l-to').innerText = uToV ? "Recibo Bolívares" : "Recibo USDT";
+        document.getElementById('c-in').value = ""; document.getElementById('c-out').value = "";
+    }
+
+    document.getElementById('fecha').innerText = new Date().toLocaleDateString();
+    actualizar(); 
+    setInterval(actualizar, 30000);
+</script>
+
+</body>
+</html>
